@@ -10,7 +10,7 @@ import {
 } from "@elgato/streamdeck";
 import type { JsonObject } from "@elgato/utils";
 
-import { detectVendor, readFanRpm, fanMinPercent, setFanPercent, restoreAuto } from "../fanControl.js";
+import { detectVendor, readFanRpm, fanMinPercent, setFanPercent, restoreAuto, fanNeedsAdmin } from "../fanControl.js";
 
 /** Per-dial settings. */
 interface FanSettings extends JsonObject {
@@ -111,9 +111,12 @@ export class FanAction extends SingletonAction<FanSettings> {
     const s = state.settings;
     const rpm = readFanRpm();
     const rpmStr = rpm != null ? ` · ${rpm} rpm` : ` · ${detectVendor()}`;
+    // A denied write (-137) means Stream Deck isn't elevated: the dial reads RPM
+    // but can't set the fan. Surface it instead of silently doing nothing.
+    const denied = fanNeedsAdmin();
     await dial.setFeedback({
-      title: `GPU fan${rpmStr}`,
-      value: s.manual ? `${s.targetPct}%` : "auto",
+      title: denied ? "GPU fan · run as admin" : `GPU fan${rpmStr}`,
+      value: denied ? "ADMIN" : s.manual ? `${s.targetPct}%` : "auto",
       indicator: s.targetPct,
     });
   }

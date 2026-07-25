@@ -72,6 +72,17 @@ const FAN_MIN_PCT = 0;
 let ctrlSize = 0; // resolved by probeControl()
 let ctrlVersion = 0;
 
+// NVAPI status -137 = NVAPI_INVALID_USER_PRIVILEGE ("Current User is not Admin").
+// SetControl needs elevation; the read paths don't. Set when a write is denied,
+// cleared on a successful write, so the UI can prompt the user to run elevated.
+const NVAPI_INVALID_USER_PRIVILEGE = -137;
+let needsAdmin = false;
+
+/** True when the last fan WRITE was rejected for lack of admin rights (-137). */
+export function fanNeedsAdmin(): boolean {
+  return needsAdmin;
+}
+
 // NV_GPU_CLIENT_FAN_COOLERS_STATUS_V1 (reverse-engineered layout):
 //   u32 version; u32 count; u32 reserved[8];                    -> 40-byte header
 //   entry { u32 coolerId, currentRpm, currentMinLevel,
@@ -224,9 +235,15 @@ function applyControl(mode: number, level: number): boolean {
   }
   st = nvSetControl(nvGpu0, buf);
   if (st !== 0) {
-    log.error(`[fan] SetControl status ${st}`);
+    if (st === NVAPI_INVALID_USER_PRIVILEGE) {
+      needsAdmin = true;
+      log.error("[fan] SetControl denied: -137 NVAPI_INVALID_USER_PRIVILEGE — run Stream Deck as administrator");
+    } else {
+      log.error(`[fan] SetControl status ${st}`);
+    }
     return false;
   }
+  needsAdmin = false;
   engagedManual = mode === CTRL_MODE_MANUAL;
   const back = readFanStatus();
   log.info(
